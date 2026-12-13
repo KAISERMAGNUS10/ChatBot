@@ -1,8 +1,9 @@
 import { generateReply, AIError } from "@/lib/ai";
-import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { buildSystemPrompt } from "@/lib/system-prompt";
+import { INSTITUTIONS } from "@/lib/institutions";
 import { StoreError, checkRateLimit, getHistory, saveExchange } from "@/lib/store";
 
-// Peor caso: límite 4 s + historial 4 s + IA (8 s + 12 s) + guardado 4 s = 32 s
+// Peor caso: límite 4 s + historial 4 s + IA (3 × 8 s) + guardado 4 s = 36 s
 export const maxDuration = 40;
 
 const MAX_MESSAGE_LENGTH = 2000;
@@ -68,7 +69,7 @@ export async function POST(request) {
       return fail(400, "La solicitud no es válida.");
     }
 
-    const { message, conversationId } = body;
+    const { message, conversationId, institution } = body;
     if (typeof message !== "string" || !message.trim()) {
       return fail(400, "Escribe un mensaje.");
     }
@@ -76,6 +77,10 @@ export async function POST(request) {
       return fail(400, `El mensaje no puede superar los ${MAX_MESSAGE_LENGTH} caracteres.`);
     }
     if (conversationId != null && (typeof conversationId !== "string" || !UUID_RE.test(conversationId))) {
+      return fail(400, "La solicitud no es válida.");
+    }
+    // Institución opcional: null/ausente o uno de los ids de la lista (comparación estricta).
+    if (institution != null && !INSTITUTIONS.some((item) => item.id === institution)) {
       return fail(400, "La solicitud no es válida.");
     }
     const id = conversationId ?? crypto.randomUUID();
@@ -94,7 +99,7 @@ export async function POST(request) {
     const history = conversationId ? await getHistory(id) : [];
     const text = message.trim();
     const reply = await generateReply({
-      system: SYSTEM_PROMPT,
+      system: buildSystemPrompt(institution ?? null),
       messages: [...history, { role: "user", content: text }],
     });
 

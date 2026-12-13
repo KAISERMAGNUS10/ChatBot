@@ -1,26 +1,118 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
+
   --background: #ffffff;
-  --foreground: #171717;
+  --ink: #1d1d1f; /* tinta: texto sobre blanco y sobre el coral de marca (5.16:1) */
+  --muted: #5c5c63; /* gris texto */
+  --surface: #f4f4f5; /* gris superficie: burbuja del asistente */
+  --line: #e4e4e7; /* separadores decorativos */
+  --field: #8a8a93; /* borde del cuadro de texto (3.4:1 sobre blanco) */
+
+  /* Coral de marca: SOLO logos, fondo del panel y texto grande en negrita (blanco encima: 3.26:1) */
+  --brand: #ed6246;
+  /* Coral profundo: blanco encima da 5.83:1 (burbuja del usuario, botón enviar, foco) */
+  --deep: #b8371d;
+  --deep-hover: #9c2c15;
+  --tint: #fdeae5; /* rosa tenue */
 }
 
 @theme inline {
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-field: var(--field);
+  --color-brand: var(--brand);
+  --color-deep: var(--deep);
+  --color-deep-hover: var(--deep-hover);
+  --color-tint: var(--tint);
+  --font-sans: var(--font-source-sans);
+  --font-display: var(--font-montserrat);
 }
 
 body {
   background: var(--background);
-  color: var(--foreground);
+  color: var(--ink);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Forma de hoja (símbolo de Laureate): esquinas sup-izq e inf-der curvas, sup-der e inf-izq en punta.
+   Orden del radio: sup-izq, sup-der, inf-der, inf-izq. */
+.leaf {
+  border-radius: 20px 4px 20px 4px;
+}
+
+.leaf-sm {
+  border-radius: 14px 3px 14px 3px;
+}
+
+/* Logo recoloreable: el PNG (blanco con transparencia) actúa de máscara y el color es currentColor */
+.logo-mask {
+  display: block;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* Aparición suave de mensajes nuevos */
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Puntos del indicador de escritura */
+@keyframes typing-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.msg-in {
+  animation: msg-in 0.2s ease-out;
+}
+
+.typing-dot {
+  display: inline-block;
+  height: 0.4rem;
+  width: 0.4rem;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: typing-dot 1.2s infinite ease-in-out;
+}
+
+.typing-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Sin animaciones ni transiciones si el usuario lo prefiere */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

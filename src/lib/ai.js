@@ -4,9 +4,10 @@ import { withDeadline } from "@/lib/deadline";
 
 // Orden de preferencia; cada intento tiene su propio plazo.
 const MODELS = [
-  { name: "gemini-3.6-flash", timeoutMs: 8_000 },
-  { name: "gemini-3.5-flash-lite", timeoutMs: 12_000 },
-]; // peor caso: ~20 s
+  { name: "gemini-3.5-flash-lite", timeoutMs: 8_000 }, // rápido
+  { name: "gemini-3.1-flash-lite", timeoutMs: 8_000 },
+  { name: "gemini-3.6-flash", timeoutMs: 8_000 }, // el plan gratuito solo da 20 peticiones al día
+]; // peor caso: ~24 s
 const MAX_OUTPUT_TOKENS = 2048; // los tokens de razonamiento también cuentan
 
 export class AIError extends Error {
