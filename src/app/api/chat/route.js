@@ -1,7 +1,7 @@
 import { generateReply, AIError } from "@/lib/ai";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 
-export const maxDuration = 40; // el timeout de la IA es de 30 s
+export const maxDuration = 30; // peor caso de la IA: 8 s + 12 s
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_BODY_BYTES = 16 * 1024;

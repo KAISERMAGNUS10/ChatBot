@@ -1,8 +1,11 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
 
-const MODEL = "gemini-3.8-flash";
-const TIMEOUT_MS = 30_000;
+// Orden de preferencia; cada intento tiene su propio plazo.
+const MODELS = [
+  { name: "gemini-3.6-flash", timeoutMs: 8_000 },
+  { name: "gemini-3.5-flash-lite", timeoutMs: 12_000 },
+]; // peor caso: ~20 s
 const MAX_OUTPUT_TOKENS = 2048; // los tokens de razonamiento también cuentan
 
 export class AIError extends Error {
@@ -33,16 +36,33 @@ function classify(status, detail) {
   return "unavailable";
 }
 
-export async function generateReply({ system, messages }) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new AIError("config", new Error("falta GEMINI_API_KEY"));
+// ¿Merece la pena probar con el modelo de respaldo?
+// Sí: plazo agotado o error de red (sin status), 5xx, 429 y 404 (modelo retirado).
+// No: clave rechazada y demás 4xx; fallarían igual con otro modelo.
+function canFallback(status, code) {
+  if (code === "config") return false;
+  return status == null || status >= 500 || status === 429 || status === 404;
+}
 
+// Plazo garantizado. No usamos AbortSignal.timeout: pasar `signal` anula el timeout_ms
+// del SDK y la señal puede perderse por recolección de basura, dejando la petición colgada.
+// timeout_ms solo cubre hasta las cabeceras; este temporizador cubre también el cuerpo.
+function withDeadline(promise, ms) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`plazo de ${ms} ms agotado`)), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+// Un intento con un modelo. Lanza { error: AIError, fallback: boolean }.
+async function tryModel({ name, timeoutMs }, apiKey, system, messages) {
   let interaction;
   try {
     const ai = new GoogleGenAI({ apiKey });
-    interaction = await ai.interactions.create(
+    const request = ai.interactions.create(
       {
-        model: MODEL,
+        model: name,
         system_instruction: system,
         input: messages.map(toStep),
         store: false,
@@ -52,15 +72,19 @@ export async function generateReply({ system, messages }) {
         },
       },
       {
-        // La señal fija el plazo total, incluidos los reintentos.
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        timeout_ms: TIMEOUT_MS,
-        retries: { strategy: "attempt-count-backoff", maxRetries: 1 },
+        timeout_ms: timeoutMs,
+        retries: { strategy: "none" }, // el reintento lo hace el modelo de respaldo
       },
     );
+    interaction = await withDeadline(request, timeoutMs);
   } catch (error) {
     const detail = getDetail(error);
-    throw new AIError(classify(error?.status, detail), new Error(detail, { cause: error }));
+    const code = classify(error?.status, detail);
+    throw {
+      error: new AIError(code, new Error(detail, { cause: error })),
+      fallback: canFallback(error?.status, code),
+      detail: `${error?.status ?? "sin respuesta"} ${detail}`.slice(0, 200),
+    };
   }
 
   const text = interaction.output_text?.trim();
@@ -71,5 +95,35 @@ export async function generateReply({ system, messages }) {
     ...(interaction.steps ?? []).map((s) => s.error?.message),
   ].join(" ");
   const blocked = /safety|block|prohibited|recitation/i.test(reasons);
-  throw new AIError(blocked ? "blocked" : "unavailable", new Error(`status ${interaction.status}`));
+  throw {
+    error: new AIError(blocked ? "blocked" : "unavailable", new Error(`status ${interaction.status}`)),
+    fallback: !blocked, // respuesta vacía sin bloqueo: se prueba el respaldo
+    detail: `respuesta vacía, status ${interaction.status}`,
+  };
+}
+
+export async function generateReply({ system, messages }) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new AIError("config", new Error("falta GEMINI_API_KEY"));
+
+  let rateLimited = null;
+  let last;
+  for (const [i, model] of MODELS.entries()) {
+    const started = Date.now();
+    try {
+      return await tryModel(model, apiKey, system, messages);
+    } catch (failure) {
+      if (!failure.error) throw failure;
+      last = failure.error;
+      if (last.code === "rate_limit") rateLimited = last;
+      // "rate_limit" es el mensaje más útil para el usuario, así que prevalece.
+      if (!failure.fallback) throw rateLimited ?? last;
+      if (i < MODELS.length - 1) {
+        console.warn(
+          `[ai] ${model.name} falló (${last.code}: ${failure.detail}) tras ${Date.now() - started} ms; se usa el respaldo`,
+        );
+      }
+    }
+  }
+  throw rateLimited ?? last;
 }
