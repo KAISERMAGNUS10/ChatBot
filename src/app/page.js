@@ -233,8 +233,8 @@ export default function Home() {
           </p>
         )}
         <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
-          No compartas datos personales o confidenciales. Los mensajes se procesan con un
-          servicio de IA externo y pueden usarse para mejorarlo.
+          No compartas datos personales o confidenciales. Las conversaciones se guardan y se
+          procesan con un servicio de IA externo, que puede usarlas para mejorar.
         </p>
       </form>
     </div>

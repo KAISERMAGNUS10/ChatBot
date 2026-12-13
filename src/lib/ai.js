@@ -1,5 +1,6 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
+import { withDeadline } from "@/lib/deadline";
 
 // Orden de preferencia; cada intento tiene su propio plazo.
 const MODELS = [
@@ -42,17 +43,6 @@ function classify(status, detail) {
 function canFallback(status, code) {
   if (code === "config") return false;
   return status == null || status >= 500 || status === 429 || status === 404;
-}
-
-// Plazo garantizado. No usamos AbortSignal.timeout: pasar `signal` anula el timeout_ms
-// del SDK y la señal puede perderse por recolección de basura, dejando la petición colgada.
-// timeout_ms solo cubre hasta las cabeceras; este temporizador cubre también el cuerpo.
-function withDeadline(promise, ms) {
-  let timer;
-  const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`plazo de ${ms} ms agotado`)), ms);
-  });
-  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
 
 // Un intento con un modelo. Lanza { error: AIError, fallback: boolean }.

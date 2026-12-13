@@ -1,7 +1,9 @@
 import { generateReply, AIError } from "@/lib/ai";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { StoreError, checkRateLimit, getHistory, saveExchange } from "@/lib/store";
 
-export const maxDuration = 30; // peor caso de la IA: 8 s + 12 s
+// Peor caso: límite 4 s + historial 4 s + IA (8 s + 12 s) + guardado 4 s = 32 s
+export const maxDuration = 40;
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_BODY_BYTES = 16 * 1024;
@@ -14,8 +16,15 @@ const AI_ERRORS = {
   unavailable: [503, "No se pudo obtener la respuesta. Inténtalo de nuevo."],
 };
 
-function fail(status, error) {
-  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+function fail(status, error, headers) {
+  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store", ...headers } });
+}
+
+// En Vercel la cabecera la fija la plataforma; fuera de Vercel el cliente puede inventar cualquiera.
+function getClientIp(request) {
+  if (!process.env.VERCEL) return "local";
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim();
+  return request.headers.get("x-real-ip") || forwarded || "unknown";
 }
 
 // Lee el cuerpo con tope real de bytes, sin fiarse del Content-Length.
@@ -71,11 +80,29 @@ export async function POST(request) {
     }
     const id = conversationId ?? crypto.randomUUID();
 
-    // Paso 3: el historial se leerá de Supabase usando `id`; nunca del cliente.
+    const limit = await checkRateLimit(getClientIp(request));
+    if (limit === "minute") {
+      return fail(429, "Has enviado demasiados mensajes seguidos. Espera un minuto e inténtalo de nuevo.", {
+        "Retry-After": "60",
+      });
+    }
+    if (limit === "day") {
+      return fail(429, "Has alcanzado el límite diario de mensajes. Vuelve a intentarlo más tarde.");
+    }
+
+    // El historial sale siempre de la base de datos, nunca del cliente.
+    const history = conversationId ? await getHistory(id) : [];
+    const text = message.trim();
     const reply = await generateReply({
       system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: message.trim() }],
+      messages: [...history, { role: "user", content: text }],
     });
+
+    try {
+      await saveExchange(id, text, reply);
+    } catch (error) {
+      console.error(`[api/chat] no se pudo guardar la conversación (${error.code}): ${error.message}`);
+    }
 
     return Response.json(
       { reply, conversationId: id },
@@ -86,6 +113,10 @@ export async function POST(request) {
       console.error(`[api/chat] AIError ${error.code}: ${String(error.cause?.message ?? error.message).slice(0, 300)}`);
       const [status, message] = AI_ERRORS[error.code] ?? AI_ERRORS.unavailable;
       return fail(status, message);
+    }
+    if (error instanceof StoreError) {
+      console.error(`[api/chat] StoreError ${error.code}: ${error.message}`);
+      return fail(503, "El servicio no está disponible por ahora. Inténtalo más tarde.");
     }
     console.error(`[api/chat] error inesperado: ${error?.message}`);
     return fail(500, "Ocurrió un error inesperado. Inténtalo de nuevo.");
